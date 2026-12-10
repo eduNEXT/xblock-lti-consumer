@@ -66,18 +66,18 @@ class CreationContextPolicy:
         self._require_eligible()
         context_type, raw_key = self._context_shape(raw_context)
         if context_type == 'site':
-            self._require_global_staff()
+            self._require_context_authority(context_type)
             return CreationContext(type='site')
         if context_type == 'organization':
             organization_key = self._normalize_organization_key(raw_key)
-            self._require_global_staff()
+            self._require_context_authority(context_type, organization_key)
             self._resolve_organization(organization_key)
             return CreationContext(type='organization', key=organization_key)
 
         course_key = self._normalize_course_key(raw_key)
         if len(str(course_key)) > self._context_key_max_length():
             _invalid(_('The context key is too long.'), 'context.key')
-        self._authorize_course_context(course_key)
+        self._require_context_authority(context_type, str(course_key))
         return CreationContext(type='course', key=str(course_key))
 
     def authorize_assignment(self, raw_context):
@@ -136,6 +136,12 @@ class CreationContextPolicy:
         organization context is taken as stored, including after inactivation.
         An ineligible actor is refused before any platform fact is read.
         """
+        if compat.reusable_configuration_abac_available():
+            return compat.user_can_manage_reusable_configuration_abac(self._actor, configuration)
+        return self._can_manage_explicit(configuration)
+
+    def _can_manage_explicit(self, configuration):
+        """Return the explicit context-check decision for one configuration."""
         if not self._is_eligible():
             return False
         if configuration.context_type is None:
@@ -215,6 +221,22 @@ class CreationContextPolicy:
         self._require_eligible()
         if not self._is_global_staff():
             _forbidden(_('Only Global Staff may use this Creation Context.'))
+
+    def _require_context_authority(self, context_type, context_key=''):
+        """Raise forbidden unless the selected authorization experiment allows it."""
+        if compat.reusable_configuration_abac_available():
+            allowed = compat.user_can_manage_reusable_context_abac(
+                self._actor,
+                context_type,
+                context_key,
+            )
+            if not allowed:
+                _forbidden(_('You are not allowed to use this Creation Context.'))
+            return
+        if context_type == 'course':
+            self._authorize_course_context(self._normalize_course_key(context_key))
+        else:
+            self._require_global_staff()
 
     def _authorize_course_context(self, course_key):
         """Raise forbidden unless the actor may manage this course context."""
