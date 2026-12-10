@@ -66,18 +66,21 @@ class CreationContextPolicy:
         self._require_eligible()
         context_type, raw_key = self._context_shape(raw_context)
         if context_type == 'site':
-            self._require_global_staff()
+            self._require_authz_or_global_staff(context_type, '')
             return CreationContext(type='site')
         if context_type == 'organization':
             organization_key = self._normalize_organization_key(raw_key)
-            self._require_global_staff()
+            self._require_authz_or_global_staff(context_type, organization_key)
             self._resolve_organization(organization_key)
             return CreationContext(type='organization', key=organization_key)
 
         course_key = self._normalize_course_key(raw_key)
         if len(str(course_key)) > self._context_key_max_length():
             _invalid(_('The context key is too long.'), 'context.key')
-        self._authorize_course_context(course_key)
+        if compat.reusable_configuration_authz_available():
+            self._require_authz_or_global_staff('course', str(course_key))
+        else:
+            self._authorize_course_context(course_key)
         return CreationContext(type='course', key=str(course_key))
 
     def authorize_assignment(self, raw_context):
@@ -138,6 +141,9 @@ class CreationContextPolicy:
         """
         if not self._is_eligible():
             return False
+        authz_decision = compat.user_can_manage_reusable_configuration(self._actor, configuration)
+        if authz_decision is not None:
+            return bool(authz_decision or self._is_global_staff())
         if configuration.context_type is None:
             # A converted row may wait for its one immutable first assignment.
             return self._is_global_staff()
@@ -157,6 +163,19 @@ class CreationContextPolicy:
         if is_global_staff:
             return True
         return self._user_is_course_admin(course_key)
+
+    def _require_authz_or_global_staff(self, context_type, context_key):
+        """Require explicit AuthZ context management, or legacy staff access."""
+        authz_decision = compat.user_can_manage_reusable_context(
+            self._actor,
+            context_type,
+            context_key,
+        )
+        if authz_decision is None:
+            self._require_global_staff()
+            return
+        if not (authz_decision or self._is_global_staff()):
+            _forbidden(_('Only an authorized LTI manager may use this Creation Context.'))
 
     # Context shape, normalization and authority
 
