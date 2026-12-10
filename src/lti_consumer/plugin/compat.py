@@ -282,6 +282,27 @@ def user_is_global_staff(user):
     return GlobalStaff().has_user(user)
 
 
+def user_can_manage_reusable_configuration_abac(user, configuration):
+    """Return the optional AuthZ ABAC decision for a persisted configuration."""
+    # pylint: disable=import-outside-toplevel
+    from lti_consumer.abac import can_manage_configuration
+    return can_manage_configuration(user, configuration)
+
+
+def user_can_manage_reusable_context_abac(user, context_type, context_key):
+    """Return the optional AuthZ ABAC decision for a prospective context."""
+    # pylint: disable=import-outside-toplevel
+    from lti_consumer.abac import can_manage_context
+    return can_manage_context(user, context_type, context_key)
+
+
+def reusable_configuration_abac_available():
+    """Return whether the optional reusable-LTI ABAC integration is installed."""
+    # pylint: disable=import-outside-toplevel
+    from lti_consumer.abac import is_available
+    return is_available()
+
+
 def get_course_by_id(course_key):  # pragma: nocover
     """
     Import and run `get_course_by_id` from LMS
